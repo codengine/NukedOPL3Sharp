@@ -60,6 +60,60 @@ public sealed class Opl3ParityTests
             HashResampledSamples(chip, 8_192));
     }
 
+    /// <summary>
+    ///     A key-on edge restarts the attack even while the operator is still decaying, so a note that
+    ///     already faded out becomes audible again.  Drivers write key-off and key-on in the same tick.
+    /// </summary>
+    [Fact]
+    public void KeyOnRetrigger_RestartsAttackWhileDecaying()
+    {
+        var chip = new Opl3Chip();
+        chip.Reset(49_716);
+        chip.WriteRegister(0x105, 0x01);
+        chip.WriteRegister(0x020, 0x01);   // EG-type 0 (decaying), MULT 1
+        chip.WriteRegister(0x023, 0x01);
+        chip.WriteRegister(0x040, 0x00);   // modulator at full volume
+        chip.WriteRegister(0x043, 0x00);   // carrier at full volume
+        chip.WriteRegister(0x060, 0xff);   // AR 15, DR 15
+        chip.WriteRegister(0x063, 0xff);
+        chip.WriteRegister(0x080, 0xff);   // SL 15 (silence), RR 15
+        chip.WriteRegister(0x083, 0xff);
+        chip.WriteRegister(0x0c0, 0x3f);
+        chip.WriteRegister(0x0a0, 0x57);
+        chip.WriteRegister(0x0b0, 0x31);   // key on
+
+        Peak(chip, 40_000);              // let the note fade out completely
+        var faded = Peak(chip, 256);
+
+        // key off + key on within the same sample (no render in between)
+        chip.WriteRegister(0x0b0, 0x11);
+        chip.WriteRegister(0x0b0, 0x31);
+        var retriggered = Peak(chip, 256);
+
+        Assert.True(faded < 8, $"the note did not fade out before the retrigger: {faded}");
+        Assert.True(retriggered > 256, $"the key-on edge did not restart the attack: {faded} -> {retriggered}");
+    }
+
+    private static int Peak(Opl3Chip chip, int frameCount)
+    {
+        Span<short> samples = stackalloc short[4];
+        var peak = 0;
+        for (var i = 0; i < frameCount; i++)
+        {
+            chip.Generate4Channels(samples);
+            for (var channel = 0; channel < samples.Length; channel++)
+            {
+                var level = Math.Abs((int)samples[channel]);
+                if (level > peak)
+                {
+                    peak = level;
+                }
+            }
+        }
+
+        return peak;
+    }
+
     private static Opl3Chip ConfigureWaveform(byte waveform, uint sampleRate = 49_716)
     {
         var chip = new Opl3Chip();
