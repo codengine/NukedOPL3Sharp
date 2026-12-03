@@ -186,9 +186,28 @@ internal static class Opl3Envelope
     /// <summary>
     ///     Adds a key source without disturbing any other active key source.
     /// </summary>
+    /// <remarks>
+    ///     A key-on edge restarts the attack from the current envelope level, even when the operator is
+    ///     still decaying or sustaining.  The two key sources (B0h key bit and the BDh rhythm bits) drive
+    ///     one key line, so only the 0 -> 1 transition of the combined state may retrigger; callers repeat
+    ///     the write while a bit is held.  The transition table leaves Release only for Attack, hence the
+    ///     operator is staged into Release: the next <see cref="Calculate" /> sees the key-transition and
+    ///     starts the attack (instantly at rate 15).
+    /// </remarks>
     internal static void KeyOn(Opl3Operator slot, EnvelopeKeyType type)
     {
-        slot.RegKeyState = (byte)(slot.RegKeyState | (byte)type);
+        if (slot.RegKeyState != 0)
+        {
+            slot.RegKeyState = (byte)(slot.RegKeyState | (byte)type);
+            return;
+        }
+
+        slot.RegKeyState = (byte)type;
+
+        if (slot.EnvelopeGeneratorState != (byte)EnvelopeGeneratorStage.Attack)
+        {
+            slot.EnvelopeGeneratorState = (byte)EnvelopeGeneratorStage.Release;
+        }
     }
 
     /// <summary>
